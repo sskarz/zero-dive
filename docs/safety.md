@@ -10,6 +10,7 @@
 - The natural voice (Kokoro) speaks on this PC, and the text goes nowhere. Its files are downloaded once from GitHub, into `voice_model/`.
 - While a mark is showing, ZeroDive keeps reading that window on this PC so the mark can follow the button. That is not sent anywhere.
 - `logs/` keeps a record of every action on this PC as text, including what you said, typed text and its questions; `logs/speech.jsonl` also says which service wrote down each sentence. A new chat does not delete it.
+- `world.json` keeps, on this PC, what actions did in each program: the names of buttons, menus and fields, the names of websites you used, and the steps of requests that worked (your words and the text it typed for them included). Names that look like an address, a number or a list entry are left out, but this works by rules, so something personal can slip in. The names that fit your request go to the AI model along with the screen. Steps that asked for your permission are never kept as a routine. `python -m zerodive world` shows it, `python -m zerodive world forget` deletes it, and `ZERODIVE_WORLD=off` in `.env` turns it off.
 - Only keys in `.env` are used, unless it says `ZERODIVE_USE_SYSTEM_KEYS=1`.
 
 - To be able to undo, ZeroDive remembers the last 200 steps of a chat in memory, with the old text of fields it typed into. This is not saved or sent, and a new chat forgets it.

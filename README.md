@@ -18,6 +18,8 @@
 
 ZeroDive is an open-source alternative to [OpenAI Skydive](https://openai.com/blog/meet-skydive) for Windows and macOS. A small bar listens, clicks and types with your real mouse and keyboard, checks every step, and draws on the screen to point things out. It runs on the AI model you choose, including cheap, fast ones.
 
+> **This is a fork** of [ZeroTheGOAT/zero-dive](https://github.com/ZeroTheGOAT/zero-dive) with two additions: [Cerebras](https://inference-docs.cerebras.ai) as a provider, and a [symbolic world model](docs/world.md) that saves model calls. The videos, screenshots and test results below are from the original and were made without them.
+
 **We believe it is the closest thing to a real Skydive built as open source so far.** You talk, it acts in the apps you already have open, you can interrupt or correct it at any moment, and it does not say "done" without checking. That is our opinion, not a ranking: we have not run every project side by side. The [test results](#test-results) are there so you can judge.
 
 ## See it
@@ -41,7 +43,7 @@ The screenshots show the real app working in real programs, with DeepSeek V4.1 F
 - **Gives way to you.** Touch the mouse and it lets go, then carries on when you stop.
 - **Remembers the goal.** "Faster" or "not there, further north" continues the same task.
 - **Works with a screen reader, if you switch that on.** `Ctrl+Alt+Shift+G` turns on spoken settings and answers, all from the keyboard. New, and [feedback is welcome](docs/guide.md).
-- **Works with your model.** DeepSeek, OpenRouter, OpenAI, Anthropic, Google Gemini, Moonshot, Fireworks, Groq, Ollama, LM Studio, or any other OpenAI-compatible address.
+- **Works with your model.** Cerebras, DeepSeek, OpenRouter, OpenAI, Anthropic, Google Gemini, Moonshot, Fireworks, Groq, Ollama, LM Studio, or any other OpenAI-compatible address.
 
 ## Quick start
 

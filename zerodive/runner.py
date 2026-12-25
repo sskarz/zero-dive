@@ -17,6 +17,7 @@ from .script import Action, Target
 from .system import MAC, SYSTEM, desktop, keys
 from .undo import Field, Steps
 from .watch import Surprise, Watch
+from .world import Changed, World, place
 
 
 @dataclass
@@ -203,6 +204,7 @@ class Runner:
     FIND = 4.0       # how long to wait for a control to appear
 
     MARK_SECONDS = 120
+    world = World(on=False)
 
     def __init__(self, eyes: Eyes, hands: Hands, confirm=None, log=None, overlay: Overlay | None = None):
         self.overlay = overlay
@@ -233,11 +235,13 @@ class Runner:
         hands.on_type = self.watch.typing
         self.steps = Steps(self)         # what was done, to take it back
         self.missed = ""                 # a question behind the window that the model is shown
+        self.world = World()             # what actions did before; the agent brings the one that is kept on disk
 
     # --- entry ----------------------------------------------------------------------------
     def run(self, action: Action) -> Result:
         start, first = time.perf_counter(), self.hands.sent
         was = self.steps.before(action)
+        self.world.begin(action)
         if action.verb not in ("expect", "wait"):
             self.watch.acts(action)
         for again in (True, True, False):
@@ -258,11 +262,15 @@ class Runner:
                 result = Result("fail", "the user took the mouse or keyboard, so this was not done or not finished", taken=True)
             except Surprise as e:
                 result = Result("fail", str(e), look=True)
-            except (Miss, InputBlocked) as e:
+            except (Miss, InputBlocked, Changed) as e:
                 result = Result("fail", str(e), look=isinstance(e, Unseen))
+            except Denied:
+                self.world.end("denied")
+                raise
             finally:
                 self.watch.typing_in = 0
             break
+        self.world.end(result.status, result.taken)
         if was is not None:
             self.steps.after(action, was, result, self.hands.sent != first)
         if action.verb not in ("expect", "wait"):
@@ -291,6 +299,8 @@ class Runner:
         if scene.window:
             self._awake.add(scene.window.hwnd)
         self.seen = scene
+        self.world.see(scene)
+        self.world.home = self.world.home or place(scene)
         self.missed = self.watch.begin(scene)
         self._front_pid = scene.window.pid if scene.window else 0
         return scene
@@ -367,6 +377,7 @@ class Runner:
         still_since, screen = time.perf_counter(), None
         while True:
             scene = self.eyes.scene()
+            self.world.see(scene)
             if scene.signature() != screen:
                 still_since, screen = time.perf_counter(), scene.signature()
             control = None
@@ -592,6 +603,7 @@ class Runner:
             self.hands.sleep(0.015)
             self.hands.regain()          # a click by the user must not pass for our own success
             scene = self.eyes.scene()
+            self.world.see(scene)
             if before.window and not desktop.shown(before.window.hwnd):
                 self.closed = (before.window.hwnd, before.window.title)
                 return Result("ok", f'that closed "{before.window.title[:60]}"; now in front: "{desktop.title(desktop.foreground())[:60]}"', proves=True)
@@ -645,6 +657,7 @@ class Runner:
     # --- safety ---------------------------------------------------------------------------
     def _ask(self, question: str, refused: str, kinds: set[str] = frozenset()) -> None:
         """May I? Not again if the user has allowed this kind of thing, in this program, for the whole task."""
+        self.world.asked()
         front = desktop.foreground()
         place = desktop.exe_of(desktop.pid_of(front)).lower() if front else ""
         if kinds & {"confirm", "accept"}:                # such a button can be about anything, so it is only for this window
@@ -711,6 +724,7 @@ class Runner:
         want = action.target.name or ""
         if control and control.role == "text" and action.target.id is None and not action.target.point and len(norm(label)) > 3 * len(norm(want)) + 8:
             raise Miss(f'"{want}" is not a button here, only a word in the text "{label[:80]}". Do what that text says')
+        self._meets(action, scene, control)
         if button == "left":
             self._guard("click", label or want)
         self.steps.clicked = (scene.window, control)
@@ -732,6 +746,10 @@ class Runner:
             # Clicking a game board or a typing area often only gives it the cursor.
             return Result("weak", "clicked; nothing visible changed, but it may have the cursor now")
         return result
+
+    def _meets(self, action: Action, scene: Scene | None, control: Control | None) -> None:
+        alone = bool(control) and len(self._match_name(scene, Target(name=control.name, role=control.role))) == 1 if action.target and action.target.id is not None else True
+        self.world.meets(action, scene, control, alone)
 
     # --- showing the user -----------------------------------------------------------------
     def do_mark(self, a: Action) -> Result:
@@ -952,6 +970,7 @@ class Runner:
         self._last_click = None
         if a.target:
             x, y, control, scene = self._place(a.target)
+            self._meets(a, scene, control)
             self._flash(control, x, y)
             if not (control and control.focused):
                 self.hands.click(x, y)
@@ -964,6 +983,8 @@ class Runner:
                         return Result("fail", f'could not put the cursor in "{control.name}"')
                     self.hands.press(keys.SELECT_ALL)  # a one-line field gets replaced, like retyping it by hand
         before = self.eyes.scene()
+        if not a.target:
+            self._meets(a, before, before.focused)
         if not a.target and re.fullmatch(r"https?://\S+\n", a.text) and not (before.focused and before.focused.role in TEXT_FIELDS and before.focused.role != "document"):
             return self._open_url(a.text.strip())    # no address bar has the cursor, so the page would get the keys
         if before.focused and before.focused.role in NOT_TEXT:
@@ -1041,6 +1062,7 @@ class Runner:
         before = self.eyes.scene()
         combo = a.text.lower()
         f = before.focused
+        self._meets(a, before, f)
         if combo.split("+")[-1] in ("enter", "return"):
             self._guard_enter(before)
         elif combo == "space" and f and f.role in ("button", "link", "menuitem"):
@@ -1161,6 +1183,7 @@ class Runner:
                 elif time.perf_counter() - moved > still:
                     return Result("fail", bad + f", and nothing has moved for {still:g} seconds")
             scene = self.eyes.scene()
+            self.world.see(scene)
             if scene.readable and test(scene):
                 return Result("ok", good)
             if watched and time.perf_counter() - looked > 0.25:
@@ -1440,6 +1463,7 @@ class Runner:
 
     def do_open(self, a: Action) -> Result:
         what = a.text.strip()
+        self._meets(a, None, None)
         before = {x.hwnd for x in desktop.windows()}
         front = desktop.foreground()
         path = os.path.expandvars(os.path.expanduser(what))

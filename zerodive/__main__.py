@@ -1,4 +1,5 @@
-"""python -m zerodive  (voice and chat window)  |  python -m zerodive "task"  |  python -m zerodive doctor  |  python -m zerodive calibrate"""
+"""python -m zerodive  (voice and chat window)  |  python -m zerodive "task"  |  python -m zerodive doctor  |  python -m zerodive calibrate
+python -m zerodive world  (what it has learned about your programs)  |  python -m zerodive world forget"""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +16,7 @@ from .hands import Hands
 from .overlay import Overlay
 from .models import CONFIG, PROVIDERS, Model, ModelError, load_env
 from .system import MAC, PC, SYSTEM, desktop
+from .world import World
 
 
 def doctor(spec: str) -> int:
@@ -74,7 +76,7 @@ def main() -> int:
     for stream in filter(None, (sys.stdout, sys.stderr)):  # both are missing when started without a console
         stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(prog="zerodive", description=f"Tell your {PC} what to do.")
-    p.add_argument("task", nargs="*", help='what to do, or "doctor" / "calibrate"')
+    p.add_argument("task", nargs="*", help='what to do, or "doctor" / "calibrate" / "world"')
     p.add_argument("-m", "--model", default="", help="provider or provider:model, for example deepseek or openrouter:openai/gpt-6-luna")
     p.add_argument("--terminal", action="store_true", help="chat here instead of in the ZeroDive window")
     p.add_argument("--no-voice", action="store_true", help="window without microphone and speech")
@@ -89,6 +91,14 @@ def main() -> int:
             return doctor(args.model)
         if task == "calibrate":
             return calibrate(args.model)
+        if task in ("world", "world forget"):
+            known = World.load()
+            if task == "world":
+                print(known.report())
+            else:
+                known.forget()
+                print("Forgotten.")
+            return 0
         try:
             model = Model(args.model)
         except ModelError as e:
@@ -103,7 +113,7 @@ def main() -> int:
         threading.Thread(target=model.warm, daemon=True).start()
     eyes, overlay = Eyes(), Overlay()
     overlay.ready()
-    agent = Agent(model, eyes, Hands(), overlay=overlay)
+    agent = Agent(model, eyes, Hands(), overlay=overlay, world=World.load(on=CONFIG.get("ZERODIVE_WORLD", "on") != "off"))
     try:
         while True:
             job = task or input("\nWhat should I do? (empty to quit) ").strip()

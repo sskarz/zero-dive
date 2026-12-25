@@ -26,6 +26,7 @@ from .overlay import Overlay, hide_from_capture
 from .panel import Panel
 from .system import MAC, PC, SYSTEM, desktop
 from .voice import means_stop, permission, plain
+from .world import World
 
 BG, CARD, INK, DIM, HOT, BLUE = "#585858", "#6a6a6a", "#ffffff", "#d2d2d2", "#ffb27a", "#92c7f9"
 SETTINGS = ROOT / "window.json"          # the speaker button, subtitles, the chosen model, and where the bar was left
@@ -1121,7 +1122,8 @@ class App:
         overlay.ready()
         eyes = Eyes()
         self.agent = Agent(self.model, eyes, Hands(), confirm=self._confirm, ask=self._ask, overlay=overlay,
-                           show=lambda s: self.ui.put(lambda: self._add("step", s, None)), say=self._tell)
+                           show=lambda s: self.ui.put(lambda: self._add("step", s, None)), say=self._tell,
+                           world=World.load(on=models.CONFIG.get("ZERODIVE_WORLD", "on") != "off"))
         self.agent.hands.aside, self.agent.hands.on_bar = self._aside, self._on_bar
         self.agent.hands.on_pause, self.agent.hands.hold = self._pause, lambda: self.panel.shown or bool(self.typing)
         self.agent.on_ignore, self.agent.screen_reader = self._ignored, self.screen_reader
