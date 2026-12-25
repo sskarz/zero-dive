@@ -67,6 +67,18 @@ def norm(s: str) -> str:
     return re.sub(r"(?<=\d),(?=\d{3})", "", re.sub(r"\s+", " ", s.replace("&", "").replace("…", "").replace("...", "")).strip().casefold())  # 1,639 is 1639
 
 
+# What a calculator shows on its keys, and what macOS and Windows call them
+_KEY_NAMES = (("×x*", ("multiply", "multiply by")), ("÷/", ("divide", "divide by")), ("+", ("add", "plus")), ("-−–", ("subtract", "minus")),
+              ("=", ("equals",)), ("%", ("percent",)), ("±", ("change sign", "positive negative")))
+
+
+def _calculator_keys(controls: list[Control], sign: str) -> list[Control]:
+    """The key with this sign on it. Only where several such keys are together: elsewhere × closes something, and + can be anything."""
+    named = lambda names: [c for c in controls if c.role == "button" and norm(c.name) in names]
+    wanted = next((names for signs, names in _KEY_NAMES if len(sign) == 1 and sign in signs), ())
+    return named(wanted) if wanted and sum(bool(named(names)) for _, names in _KEY_NAMES) >= 3 else []
+
+
 def _timeless(s: str) -> str:
     """The name of a button that counts down, such as "Next round 15s", without the time."""
     return re.sub(r"\b\d+\s?(?:s|secs?|seconds?)\b|\b\d{1,2}:\d{2}\b", "<time>", norm(s))
@@ -319,6 +331,8 @@ class Runner:
                 tiers[0 if act else 1].append(c)
             elif have and re.search(rf"(?<!\w){re.escape(want)}(?!\w)", have):
                 tiers[2 if act else 3].append(c)
+        if not tiers[0] and not tiers[1] and target.role in (None, "", "button"):
+            tiers.insert(2, _calculator_keys(scene.controls, want))      # before "7 × 8" on its display
         for tier in tiers:
             if tier:
                 found = self._collapse(tier)
