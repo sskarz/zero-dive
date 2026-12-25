@@ -10,6 +10,7 @@ import re
 import statistics
 import sys
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,8 @@ class Provider:
 
 
 PROVIDERS = {
+    # Qwen sees pictures and can answer without thinking; gpt-oss-120b can do neither.
+    "cerebras": Provider("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY", "qwen-3.8-27b", {"reasoning_effort": "none"}),
     "deepseek": Provider("https://api.deepseek.com", "DEEPSEEK_API_KEY", "deepseek-flash", {"thinking": {"type": "disabled"}}),
     "openrouter": Provider("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "deepseek/deepseek-v4.1-flash-1214",
                            {"reasoning": {"enabled": False}, "provider": {"sort": "latency"}}),
@@ -56,7 +59,7 @@ PC_EARS = "pc:moonshine-tiny"       # writes down speech on this PC, without a k
 FREE_BACKUPS = ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"]
 
 
-TITLES = {"deepseek": "DeepSeek", "openrouter": "OpenRouter", "openai": "OpenAI", "anthropic": "Anthropic", "gemini": "Google Gemini",
+TITLES = {"cerebras": "Cerebras", "deepseek": "DeepSeek", "openrouter": "OpenRouter", "openai": "OpenAI", "anthropic": "Anthropic", "gemini": "Google Gemini",
           "moonshot": "Moonshot (Kimi)", "fireworks": "Fireworks", "groq": "Groq", "ollama": "Ollama", "lmstudio": "LM Studio",
           "custom": "Other address", "mistral": "Mistral", "pc": "This Mac" if sys.platform == "darwin" else "This PC"}
 LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -69,6 +72,8 @@ def levels_of(provider: str, model: str) -> list[str]:
     """Thinking efforts a provider's own documentation lists. OpenRouter says it per model instead, see `list_models`."""
     if provider == "deepseek":
         return ["none", "low", "high", "max"]
+    if provider == "cerebras":
+        return ["low", "medium", "high"] if "gpt-oss" in model else ["none", "minimal", "low", "medium", "high"] if "inkling" in model else ["none", "low", "medium", "high"]
     if provider == "openai":
         return ["none", "low", "medium", "high", "xhigh"]
     if provider == "gemini":
@@ -80,6 +85,11 @@ def levels_of(provider: str, model: str) -> list[str]:
     if provider == "anthropic":
         return []                    # its OpenAI-style address ignores the effort
     return ["none", "low", "medium", "high"]
+
+
+def sees(provider: str, model: str) -> bool:
+    """Does the model take pictures, as far as the provider's own list does not say it?"""
+    return not (provider == "cerebras" and "gpt-oss" in model)
 
 
 def nearest(effort: str, levels: list[str]) -> str:
@@ -273,7 +283,7 @@ def list_models(provider: str) -> list[Offer]:
         name = str(m.get("id", "")).removeprefix("models/")
         if not name or _NOT_CHAT.search(name.lower()) and provider != "custom":
             continue
-        offer = Offer(name, str(m.get("display_name") or m.get("name") or name).split(": ", 1)[-1], created=m.get("created") or 0)
+        offer = Offer(name, str(m.get("display_name") or m.get("name") or name).split(": ", 1)[-1], vision=sees(provider, name), created=m.get("created") or 0)
         if provider == "openrouter":
             kinds, price, think = m.get("architecture") or {}, m.get("pricing") or {}, m.get("reasoning") or {}
             if "text" not in (kinds.get("output_modalities") or ["text"]):
@@ -321,8 +331,18 @@ class Model:
         self.effort, self.refused = effort, False
         self.thinking = False            # it is thinking right now
         self.tick = lambda: None         # the agent puts its "was I stopped?" here
-        self.extra = self._switches(p, effort)
-        self.room = ROOM[effort] if effort else 0 if p.extra else 4000
+        # Without a chosen effort it does not think. A model that always thinks then does so as little as it can.
+        least = self.levels[0] if self.provider == "cerebras" and not effort and self.levels and "none" not in self.levels else effort
+        self.extra = self._switches(p, least)
+        self.room = ROOM[least] if least else 0 if p.extra else 4000
+        self.usage = True                # ask for the number of tokens
+        self.pictures = 99               # how many it takes in one request
+        self.memory = 240_000            # letters of the chat that go along with all their steps; see agent.remember
+        if self.provider == "cerebras":
+            self.usage = False           # it always tells them, and refuses a request with a field it does not know
+            self.pictures = 10           # 2 on the free trial: it says so, and then this is lowered
+            self.memory = 60_000         # a free key has room for 64,000 tokens, screen and instructions included
+            self.extra["prompt_cache_key"] = "zerodive-" + uuid.uuid4().hex      # keeps the requests of one session at the same cache
         if self.provider == "openrouter" and self.name == "deepseek/deepseek-v4.1-flash-1214":
             # The quickest hosts that got every trial command right; others step in if both are down.
             self.extra["provider"] = {"order": ["inworld/us", "relace/prime", "relace"], "allow_fallbacks": True}
@@ -333,7 +353,7 @@ class Model:
         self.quick: dict | None = None
         if effort and effort != "none" and (self.levels is None or "none" in self.levels):
             self.quick = {**self._switches(p, "none"), **{k: v for k, v in self.extra.items() if k not in ("reasoning", "reasoning_effort", "thinking")}}
-        self.vision = p.vision and known.get("vision", True) and CONFIG.get("ZERODIVE_VISION", "auto") != "never"
+        self.vision = p.vision and known.get("vision", sees(self.provider, self.name)) and CONFIG.get("ZERODIVE_VISION", "auto") != "never"
         self.timing = Timing()
         self.sleep = time.sleep          # the agent swaps in a sleep that Esc can interrupt
         self.http = httpx.Client(http2=True, headers=headers, timeout=httpx.Timeout(180 if self.room else 60, connect=10),
@@ -385,11 +405,11 @@ class Model:
         content: object = text
         if image:
             content = [{"type": "text", "text": text}]
-            for words, picture in [*earlier, ("The screen now:" if earlier else "", image)]:
+            for words, picture in [*(list(earlier)[-(self.pictures - 1):] if self.pictures > 1 else ()), ("The screen now:" if earlier else "", image)]:
                 content += [{"type": "text", "text": words}] if words else []
                 content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + picture}})
-        body = {"model": self.name, "stream": True, "max_tokens": max_tokens if quick else self._length(max_tokens), "stream_options": {"include_usage": True},
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
+        body = {"model": self.name, "stream": True, "max_tokens": max_tokens if quick else self._length(max_tokens),
+                **({"stream_options": {"include_usage": True}} if self.usage else {}), "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
         self.timing = t = Timing()
         for attempt in range(4):
             started, got_text, ended = time.perf_counter(), False, ""
@@ -474,7 +494,9 @@ class Model:
                 return True
         content = body["messages"][1]["content"]
         if isinstance(content, list) and len(content) > 2 and "image" in low:
-            body["messages"][1]["content"] = [content[0], content[-1]]        # perhaps it takes only one picture
+            shown = sum(x["type"] == "image_url" for x in content)
+            self.pictures = 2 if shown > 2 else 1                             # perhaps it takes only two, or one. Next time it gets no more than that
+            body["messages"][1]["content"] = [content[0], *content[-4:]] if shown > 2 else [content[0], content[-1]]
             return True
         if isinstance(content, list) and "image" in low:
             body["messages"][1]["content"], self.vision = content[0]["text"], False      # it cannot see pictures
@@ -484,6 +506,7 @@ class Model:
             return True
         if "stream_options" in low and "stream_options" in body:
             del body["stream_options"]
+            self.usage = False
             return True
         return False
 
