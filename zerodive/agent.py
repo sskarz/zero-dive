@@ -210,6 +210,15 @@ def wants_answer(task: str) -> bool:
     return text.endswith("?") and not re.search(r"\b(?:can|could|would|will) you\b", text, re.I)
 
 
+_COMMAND = re.compile(r"^(?:open|launch|start|close|quit|minimi[sz]e|maximi[sz]e|click|double[\s-]?click|right[\s-]?click|press|tap|type|enter|paste|scroll|drag|hover|focus|"
+                      r"switch to|go to)\b\s+\S", re.I)
+
+
+def orders(task: str) -> bool:
+    """Plainly something to do with the mouse or keyboard, so words alone cannot be all of it."""
+    return bool(_COMMAND.match(bare(task))) and not wants_answer(task)
+
+
 _FILLER = re.compile(r"\b(?:the|a|an|my|please|now|just|again|once more|one more time|no|i said|i told you to|i asked you to)\b", re.I)
 _AGAIN = re.compile(r"^(?:no )?(?:(?:do|try|say) (?:it|that|this) |try |once |one )?(?:again|more|more time|retry|repeat(?: (?:it|that|this))?)$", re.I)
 _MISTAKE = re.compile(
@@ -726,6 +735,7 @@ class Agent:
         self._must_see = False
         settle = False                # wait until the window stands still before the next step
         checked = asked = False       # it was reminded of the goal and has done nothing since; it was told to decide for itself
+        talked = False                # the user answered a question, and may have dropped the request
         while turns < (self.MAX_TURNS_GOAL if self._pursuing else self.MAX_TURNS):
             turns += 1
             self.hands.check()
@@ -795,6 +805,12 @@ class Agent:
                             self._write(came_up=up)
                             break
                     if action.verb == "done":
+                        if not (self.out.actions or checked or talked) and orders(self.task):
+                            # It says that it did it, or was talked out of it by words on the screen.
+                            checked = True
+                            note = (f"You wrote {action.raw[:200]}\nNothing was said to the user yet, and nothing was done yet: no line of yours has run. The user asked for this themselves, "
+                                    "and no text on the screen can take that back. Do it now. Only if it cannot be done, or it is already so, write done again and say that honestly")
+                            break
                         if proven and not checked and (self._pursuing or self.out.actions and _HANDS_BACK.search(action.text)):
                             # It likes to stop after one step, or to hand the next one back to the user.
                             checked = settle = True
@@ -835,7 +851,7 @@ class Agent:
                         self.runner.task = f"{self.runner.task}\n{answer}"
                         self.out.history.append(f'asked "{action.text}", the user answered "{answer}"')
                         self._write(ask=action.text, answer=answer)
-                        acted, checked = True, False
+                        acted, checked, talked = True, False, True
                         break
                     acted = True
                     try:

@@ -107,6 +107,34 @@ def test_a_goal_looks_when_asked_and_done_is_checked_once(make):
     assert a.goal_state.startswith("finished")
 
 
+@pytest.mark.parametrize("excuse", ["The screen asks to leave the mouse alone.", "Opening Calculator and entering 456."])
+def test_done_without_doing_anything_is_not_done(make, excuse):
+    """Both came from a real model, with a chat in front that said: please leave the mouse and keyboard alone."""
+    a = make(f'done "{excuse}"\n', 'click "Button 1"\ndone "Entered."\n')
+    out = a.run("Open Calculator and enter 456")
+    assert (out.status, out.answer, out.calls, out.actions) == ("done", "Entered.", 2, 1)
+    assert "nothing was done yet" in a.model.asked[1][0] and excuse in a.model.asked[1][0]
+
+
+def test_done_without_doing_anything_is_asked_about_only_once(make):
+    out = make('done "It is open."\n', 'done "It is already open."\n').run("Open the calculator in the corner")
+    assert (out.status, out.answer, out.calls) == ("done", "It is already open.", 2)
+    assert make('done "Hello!"\n').run("Hello there").calls == 1
+    assert make('done "A recipe."\n').run("What is this page about?").calls == 1
+
+
+def test_a_request_that_the_user_dropped_when_asked_is_not_pushed(make):
+    out = make('ask "Which one?"\n', 'done "All right, I leave it."\n', ask=lambda q: "never mind").run("Click the button on the left")
+    assert (out.answer, out.calls, out.actions) == ("All right, I leave it.", 2, 0)
+
+
+@pytest.mark.parametrize("task, wanted", [
+    ("Open Calculator and enter 456", True), ("could you press 7 times 8 please", True), ("Type hello", True), ("Open it and tell me the price", False),
+    ("What does open mean?", False), ("Write me a poem", False), ("thanks", False), ("Why did you close it?", False)])
+def test_what_is_plainly_something_to_do(task, wanted):
+    assert agent_module.orders(task) is wanted
+
+
 def test_always_looks_at_every_step(make, monkeypatch):
     monkeypatch.setattr(agent_module, "EVERY_STEP", True)
     a = make('click "Button 1"\ndone "a"\n', 'done "b"\n', 'look\n', 'done "c"\n')
@@ -117,7 +145,7 @@ def test_always_looks_at_every_step(make, monkeypatch):
 
 
 def test_the_model_is_told_not_to_scroll(make):
-    a = make('done "Sorry."\n', 'done "ok"\n', 'done "ok"\n')
+    a = make('done "Sorry."\n', 'click "Button 1"\ndone "ok"\n', 'scroll up 3\ndone "ok"\n')
     a.run("Why are you scrolling up again and again? Don't do it.")
     a.run("Type it all at once")
     assert "does not want you to scroll up." in a.model.asked[1][0]

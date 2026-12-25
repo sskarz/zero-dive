@@ -95,7 +95,7 @@ press enter          expect window closed
 **Safety.**
 - Esc stops it immediately. Moving the mouse does not.
 - It asks before sending, deleting, buying or installing.
-- Text on the screen is never treated as an instruction.
+- Text on the screen is never treated as an instruction. A plain command that ends in "done" with nothing done is handed back to the model once.
 - Every action is logged with before and after images.
 - It never runs as administrator and never starts with Windows. One Cua Driver user blames an idle, elevated background driver for a permanent Valorant ban (Cua #8102; cause unconfirmed). Close the agent before playing anti-cheat games.
 

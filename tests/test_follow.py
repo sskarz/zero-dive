@@ -106,7 +106,7 @@ def test_closing_something_else_does_not_end_a_task(busy):
 
 
 def test_an_old_goal_is_not_the_task(make):  # noqa: F811
-    a = make('done "x"\n')
+    a = make('scroll down 3\ndone "x"\n')
     a.goal, a.goal_state = "win the test", STOPPED
     a.run("scroll down to the sessions and")
     prompt = a.model.asked[0][0]

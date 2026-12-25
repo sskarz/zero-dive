@@ -25,7 +25,7 @@ def test_nothing_is_done_before_the_exact_words_are_there(make):  # noqa: F811
 
 
 def test_a_right_draft_costs_no_second_request(make):  # noqa: F811
-    a = make('done "ok"\n')
+    a = make('click "Button 1"\ndone "ok"\n')
     assert a.run("Press it, now", exact=lambda: "press it now").calls == 1 and len(a.model.asked) == 1
 
 

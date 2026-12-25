@@ -25,7 +25,7 @@ def test_only_the_repeated_or_corrected_request_gets_a_screenshot(make):  # noqa
 
 
 def test_the_whole_repeated_request_keeps_its_eyes(make):  # noqa: F811
-    a = make('done "a"\n', 'click "Button 1"\nexpect "x"\n', 'done "b"\n', 'done "c"\n')
+    a = make('click "Button 1"\ndone "a"\n', 'click "Button 1"\nexpect "x"\n', 'done "b"\n', 'done "c"\n')
     a.run("press it all")
     a.runner.run = lambda action: Result("fail", "no")
     a.run("press it all")
@@ -53,7 +53,7 @@ def test_an_app_that_reports_nothing_gets_one_at_once(make):  # noqa: F811
 
 
 def test_a_model_without_eyes_gets_none(make):  # noqa: F811
-    a = make('done "a"\n', 'done "b"\n')
+    a = make('click "Button 1"\ndone "a"\n', 'click "Button 1"\ndone "b"\n')
     a.model.vision = False
     a.run("press x")
     a.run("press x")
@@ -62,7 +62,7 @@ def test_a_model_without_eyes_gets_none(make):  # noqa: F811
 
 def test_a_repeated_quick_command_goes_to_the_model(make, monkeypatch):  # noqa: F811
     monkeypatch.setattr(agent_module.desktop, "foreground", lambda: 0)
-    a = make('done "a"\n')
+    a = make('click "Button 1"\ndone "a"\n')
     a.runner.apps = SimpleNamespace(find=lambda name: ("Brave", "id"))
     a.run("open Brave")
     assert not a.model.asked
